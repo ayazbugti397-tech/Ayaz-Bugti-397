@@ -1,0 +1,92 @@
+name: Build Neon Chat APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - ".github/workflows/build-apk.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Restore and verify debug keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          else
+            echo "Missing debug.keystore.base64; cannot guarantee Google Sign-In SHA-1." >&2
+            exit 1
+          fi
+          SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 'SHA1:' | awk '{print $2}')
+          echo "Restored debug.keystore SHA-1: $SHA1"
+          if [ "$SHA1" != "84:7A:E3:28:4C:30:FF:95:0C:EF:35:D8:79:0F:82:0E:0E:86:75:C5" ]; then
+            echo "Debug keystore SHA-1 mismatch with app/google-services.json!" >&2
+            exit 1
+          fi
+
+      - name: Run unit tests
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest
+
+      - name: Build fresh Android APK
+        run: |
+          ./gradlew :app:assembleDebug
+
+      - name: Build release APK (when signing secrets are configured)
+        if: ${{ env.HAS_RELEASE_SECRETS == 'true' }}
+        env:
+          HAS_RELEASE_SECRETS: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+        run: |
+          echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > "${KEYSTORE_PATH}"
+          ./gradlew :app:assembleRelease
+          rm -f "${KEYSTORE_PATH}"
+
+      - name: Replace APK in download folder
+        run: |
+          rm -rf downloads
+          mkdir -p download
+          rm -f download/*.apk
+          cp app/build/outputs/apk/debug/app-debug.apk download/neon-chat-latest.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-chat-apk
+          path: download/neon-chat-latest.apk
+
+      - name: Sync updated APK back to download folder
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A download downloads 2>/dev/null || git add -A download
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update download/neon-chat-latest.apk [skip ci]"
+            git push
+          fi

@@ -1,0 +1,135 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety catch-all default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == "ayazbugti100@gmail.com";
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'userId', 'name', 'email',
+          'imageLimit', 'imageUsed',
+          'chatLimit', 'chatUsed',
+          'voiceLimit', 'voiceUsed',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'name', 'email', 'photoUrl',
+          'imageLimit', 'imageUsed',
+          'chatLimit', 'chatUsed',
+          'voiceLimit', 'voiceUsed',
+          'status', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.imageLimit is int && data.imageLimit >= 0 && data.imageLimit <= 500 &&
+        data.imageUsed is int && data.imageUsed >= 0 && data.imageUsed <= 100000 &&
+        data.chatLimit is int && data.chatLimit >= 0 && data.chatLimit <= 5000 &&
+        data.chatUsed is int && data.chatUsed >= 0 && data.chatUsed <= 100000 &&
+        data.voiceLimit is int && data.voiceLimit >= 0 && data.voiceLimit <= 300 &&
+        data.voiceUsed is int && data.voiceUsed >= 0 && data.voiceUsed <= 100000 &&
+        data.status in ['active', 'blocked'] &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 150)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['userId', 'feedbackType', 'messageId', 'aiReply', 'createdAt']) &&
+        data.keys().hasOnly([
+          'userId', 'userEmail', 'userName',
+          'feedbackType', 'messageId', 'userPrompt', 'aiReply', 'createdAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 150)) &&
+        (!('userName' in data) || (data.userName is string && data.userName.size() <= 100)) &&
+        data.feedbackType in ['like', 'dislike'] &&
+        data.messageId is int && data.messageId >= 0 &&
+        (!('userPrompt' in data) || (data.userPrompt is string && data.userPrompt.size() <= 1000)) &&
+        data.aiReply is string && data.aiReply.size() >= 1 && data.aiReply.size() <= 4000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        incoming().userId == userId &&
+        isValidUserProfile(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().imageLimit == 10 &&
+            incoming().chatLimit == 50 &&
+            incoming().voiceLimit == 10 &&
+            incoming().status == 'active'
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidUserProfile(incoming()) &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'imageLimit', 'chatLimit', 'voiceLimit', 'status', 'updatedBy', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'email', 'photoUrl', 'imageUsed', 'chatUsed', 'voiceUsed', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /feedback/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(docId) &&
+        incoming().userId == request.auth.uid &&
+        isValidFeedback(incoming());
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+  }
+}

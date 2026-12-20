@@ -1,0 +1,8 @@
+{
+  "name": "Neon Chat",
+  "description": "Futuristic cyber AI assistant with speech recognition, offline intelligence, customizable themes, and voice output.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
