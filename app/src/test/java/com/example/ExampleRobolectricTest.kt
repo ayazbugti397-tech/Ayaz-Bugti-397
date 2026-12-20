@@ -194,7 +194,10 @@ class ExampleRobolectricTest {
             val result = repo.getAnswerResult(query)
             assertTrue(result is AnswerResult.Error)
             val errMsg = (result as AnswerResult.Error).message
-            assertTrue(errMsg.contains("billing", ignoreCase = true))
+            assertTrue(errMsg.contains("free plan", ignoreCase = true))
+            assertTrue(!errMsg.contains("aistudio.google.com"))
+            assertTrue(!errMsg.contains("set up billing", ignoreCase = true))
+            assertTrue(!errMsg.contains("project-unavailable", ignoreCase = true))
             assertEquals(
                 com.example.data.BillingStatus.BILLING_REQUIRED_ON_PROJECT,
                 repo.billingStatus.value

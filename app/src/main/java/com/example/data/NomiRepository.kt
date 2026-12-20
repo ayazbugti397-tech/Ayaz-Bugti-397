@@ -274,26 +274,27 @@ class NomiRepository(
 
     private fun recordFailureStatus(e: Throwable) {
         val raw = e.message?.trim()?.take(220).orEmpty()
+        val sanitized = ImageGenerationError.sanitizeForUser(raw)
         when {
             e is QuotaExceededException || "quota" in raw.lowercase() || "rate limit" in raw.lowercase() -> {
                 _billingStatus.value = BillingStatus.QUOTA_EXCEEDED
-                _lastServiceDiagnostic.value = raw.ifBlank { "Quota exceeded" }
+                _lastServiceDiagnostic.value = sanitized.ifBlank { "Quota exceeded" }
             }
             isBillingError(e) -> {
                 _billingStatus.value = BillingStatus.BILLING_REQUIRED_ON_PROJECT
-                _lastServiceDiagnostic.value = raw.ifBlank { "Gemini API billing is not active on this Firebase project." }
+                _lastServiceDiagnostic.value = "Free plan active (cloud image & billed endpoints unavailable)"
             }
             isAppCheckOrPermissionError(e) -> {
                 _billingStatus.value = BillingStatus.SERVICE_ERROR
-                _lastServiceDiagnostic.value = raw.ifBlank { "Firebase App Check token rejected (403)." }
+                _lastServiceDiagnostic.value = sanitized.ifBlank { "App Check verification failed (403)." }
             }
             isNetworkException(e) -> {
                 _billingStatus.value = BillingStatus.OFFLINE
-                _lastServiceDiagnostic.value = raw.ifBlank { "Network unavailable" }
+                _lastServiceDiagnostic.value = sanitized.ifBlank { "Network unavailable" }
             }
             else -> {
                 _billingStatus.value = BillingStatus.SERVICE_ERROR
-                _lastServiceDiagnostic.value = raw.ifBlank { e.javaClass.simpleName }
+                _lastServiceDiagnostic.value = sanitized.ifBlank { e.javaClass.simpleName }
             }
         }
     }
@@ -313,9 +314,9 @@ class NomiRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val allowFreeChatDowngrade = enableWebSearch && !isAppCheckOrPermissionError(e) &&
+            val allowFreeChatDowngrade = !isAppCheckOrPermissionError(e) &&
                 (isBillingError(e) || isTransientAiFailure(e))
-            if (!isTransientAiFailure(e) && !allowFreeChatDowngrade) {
+            if (!allowFreeChatDowngrade) {
                 throw e
             }
             Log.w(TAG, "Primary model unavailable; falling back to $FALLBACK_MODEL", e)
@@ -511,33 +512,35 @@ class NomiRepository(
         hasImage: Boolean,
         responseLang: AppLanguage
     ): AnswerResult.Error {
-        val diagnostic = _lastServiceDiagnostic.value
-            ?: error.message?.trim()?.take(180)
-            ?: error.javaClass.simpleName
+        val diagnostic = ImageGenerationError.sanitizeForUser(
+            _lastServiceDiagnostic.value
+                ?: error.message?.trim()?.take(180)
+                ?: error.javaClass.simpleName
+        )
         val message = when {
             isAppCheckOrPermissionError(error) -> when (responseLang) {
-                AppLanguage.HINDI -> "App Check सत्यापन अभी पास नहीं हुआ ($diagnostic)। टेस्ट APK बिना रोक-टोक चलाने के लिए Firebase Console में सख्त App Check enforcement बंद रखें या debug token जोड़ें।"
-                AppLanguage.URDU -> "App Check تصدیق ابھی پاس نہیں ہوئی ($diagnostic)۔ ٹیسٹ APK بغیر رکاوٹ چلانے کے لیے Firebase Console میں سخت App Check enforcement بند رکھیں یا debug token شامل کریں۔"
-                AppLanguage.ARABIC -> "لم يمر التحقق من App Check ($diagnostic). للاختبار يمكنك إيقاف الفرض الصارم في Firebase Console."
-                else -> "App Check verification did not pass (403): $diagnostic. For sideloaded test APKs, disable strict App Check enforcement in Firebase Console or register a debug token."
+                AppLanguage.HINDI -> "अभी क्लाउड AI सत्यापन पूरा नहीं हो सका। कृपया कुछ देर बाद दोबारा प्रयास करें।"
+                AppLanguage.URDU -> "اس وقت کلاؤڈ AI کی تصدیق مکمل نہیں ہو سکی۔ براہ کرم تھوڑی دیر بعد دوبارہ کوشش کریں۔"
+                AppLanguage.ARABIC -> "تعذر إكمال التحقق السحابي حالياً. يرجى المحاولة لاحقاً."
+                else -> "Cloud verification didn't pass right now. Saved and local answers are still available."
             }
             isBillingError(error) -> when (responseLang) {
-                AppLanguage.HINDI -> "इस अनुरोध पर प्रोजेक्ट की फ़्री-टियर सीमा दिखी (कोई कार्ड या पेड अपग्रेड ज़रूरी नहीं): $diagnostic"
-                AppLanguage.URDU -> "اس درخواست پر پروجیکٹ کی فری ٹائر حد ظاہر ہوئی (کسی کارڈ یا پیڈ اپ گریڈ کی ضرورت نہیں): $diagnostic"
-                AppLanguage.ARABIC -> "بلغ هذا الطلب حد الخطة المجانية للمشروع (لا حاجة لبطاقة ائتمان): $diagnostic"
-                else -> "Spark free tier limit returned for this request (no credit card or billing upgrade needed for standard chat): $diagnostic"
+                AppLanguage.HINDI -> "फ़िलहाल इस प्रोजेक्ट के फ़्री प्लान पर क्लाउड AI उपलब्ध नहीं है। आप सेव किए गए और लोकल जवाब देख सकते हैं।"
+                AppLanguage.URDU -> "فی الحال اس پروجیکٹ کے فری پلان پر کلاؤڈ AI دستیاب نہیں ہے۔ آپ محفوظ اور لوکل جوابات دیکھ سکتے ہیں۔"
+                AppLanguage.ARABIC -> "الذكاء الاصطناعي السحابي غير متاح حالياً في الخطة المجانية. تبقى الإجابات المحفوظة متاحة."
+                else -> "Live cloud AI isn't available on this project's free plan right now. Saved and local answers are still available."
             }
             hasImage -> when (responseLang) {
-                AppLanguage.HINDI -> "लाइव विज़न AI फ़ोटो का विश्लेषण नहीं कर सका: $diagnostic"
-                AppLanguage.URDU -> "لائیو ویژن AI تصویر کا تجزیہ نہیں کر سکا: $diagnostic"
-                AppLanguage.ARABIC -> "تعذر على الذكاء الاصطناعي تحليل الصورة: $diagnostic"
-                else -> "Live vision analysis failed: $diagnostic"
+                AppLanguage.HINDI -> "लाइव विज़न AI फ़ोटो का विश्लेषण नहीं कर सका। कृपया दोबारा प्रयास करें।"
+                AppLanguage.URDU -> "لائیو ویژن AI تصویر کا تجزیہ نہیں کر سکا۔ براہ کرم دوبارہ کوشش کریں۔"
+                AppLanguage.ARABIC -> "تعذر على الذكاء الاصطناعي تحليل الصورة. يرجى المحاولة مرة أخرى."
+                else -> "Couldn't analyze that photo right now ($diagnostic)."
             }
             else -> when (responseLang) {
-                AppLanguage.HINDI -> "Gemini AI से जवाब नहीं मिल सका: $diagnostic"
-                AppLanguage.URDU -> "Gemini AI سے جواب موصول نہیں ہو سکا: $diagnostic"
-                AppLanguage.ARABIC -> "تعذر الحصول على رد من Gemini AI: $diagnostic"
-                else -> "Gemini AI request failed: $diagnostic"
+                AppLanguage.HINDI -> "अभी AI से जवाब नहीं मिल सका। कृपया थोड़ी देर बाद दोबारा प्रयास करें।"
+                AppLanguage.URDU -> "اس وقت AI سے جواب موصول نہیں ہو سکا۔ براہ کرم تھوڑی دیر بعد دوبارہ کوشش کریں۔"
+                AppLanguage.ARABIC -> "تعذر الحصول على رد من الذكاء الاصطناعي حالياً. يرجى المحاولة لاحقاً."
+                else -> "Couldn't get a cloud reply right now ($diagnostic)."
             }
         }
         return AnswerResult.Error(message = message, isConnectivityIssue = false)
@@ -636,19 +639,19 @@ class NomiRepository(
                 when (err) {
                     is ImageGenerationError.BillingRequired -> {
                         _billingStatus.value = BillingStatus.BILLING_REQUIRED_ON_PROJECT
-                        _lastServiceDiagnostic.value = err.diagnostic
+                        _lastServiceDiagnostic.value = "Free plan active (cloud image model unavailable)"
                     }
                     is ImageGenerationError.QuotaOrLimitReached -> {
                         _billingStatus.value = BillingStatus.QUOTA_EXCEEDED
-                        _lastServiceDiagnostic.value = err.diagnostic
+                        _lastServiceDiagnostic.value = ImageGenerationError.sanitizeForUser(err.diagnostic)
                     }
                     is ImageGenerationError.NetworkFailure -> {
                         _billingStatus.value = BillingStatus.OFFLINE
-                        _lastServiceDiagnostic.value = err.diagnostic
+                        _lastServiceDiagnostic.value = ImageGenerationError.sanitizeForUser(err.diagnostic)
                     }
                     else -> {
                         _billingStatus.value = BillingStatus.SERVICE_ERROR
-                        _lastServiceDiagnostic.value = err.diagnostic
+                        _lastServiceDiagnostic.value = ImageGenerationError.sanitizeForUser(err.diagnostic)
                     }
                 }
                 ImageGenResult.Error(

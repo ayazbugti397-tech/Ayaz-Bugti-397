@@ -356,14 +356,21 @@ class GenerationLogicTest {
 
     @Test
     fun `free tier status and error messages do not push credit cards or billing popups`() {
-        val billingErr = ImageGenerationError.BillingRequired("Spark free plan")
+        val rawGoogleError = "The Gemini API free tier is not available for this project. " +
+            "To use the Gemini API, please set up billing to upgrade to the paid tier at " +
+            "https://aistudio.google.com/billing. For more information, see " +
+            "https://aistudio.google.com/docs/troubleshooting#project-unavailable."
+        val billingErr = ImageGenerationError.BillingRequired(rawGoogleError)
         val enMsg = billingErr.toUserMessage(AppLanguage.ENGLISH)
-        assertTrue(enMsg.contains("no card required", ignoreCase = true))
-        assertTrue(enMsg.contains("free", ignoreCase = true))
+        assertTrue(enMsg.contains("free plan", ignoreCase = true))
+        assertTrue(enMsg.contains("Text chat and Q&A", ignoreCase = true))
+        assertFalse(enMsg.contains("aistudio.google.com"))
+        assertFalse(enMsg.contains("project-unavailable"))
+        assertFalse(enMsg.contains("set up billing", ignoreCase = true))
 
         val hiMsg = billingErr.toUserMessage(AppLanguage.HINDI)
-        assertTrue(hiMsg.contains("फ़्री"))
-        assertFalse(hiMsg.contains("सेटअप आवश्यक"))
+        assertTrue(hiMsg.contains("फ़्री प्लान"))
+        assertFalse(hiMsg.contains("aistudio.google.com"))
 
         val limitHi = NomiBrain.photoLimitReachedMessage(AppLanguage.HINDI, limit = 10)
         assertFalse(limitHi.contains("बिलिंग सेटअप"))
@@ -371,6 +378,6 @@ class GenerationLogicTest {
         assertFalse(limitUr.contains("بلنگ سیٹ اپ"))
 
         assertTrue(com.example.data.BillingStatus.UNVERIFIED.label.contains("Free Tier"))
-        assertTrue(com.example.data.BillingStatus.BILLING_REQUIRED_ON_PROJECT.detail.contains("without a credit card"))
+        assertTrue(com.example.data.BillingStatus.BILLING_REQUIRED_ON_PROJECT.detail.contains("free plan"))
     }
 }

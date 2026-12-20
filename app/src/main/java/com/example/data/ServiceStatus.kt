@@ -7,19 +7,19 @@ package com.example.data
 enum class BillingStatus(val label: String, val detail: String) {
     UNVERIFIED(
         label = "Ready (Free Tier)",
-        detail = "Text chat and vision Q&A use Gemini's free tier (no credit card needed). Send a message to verify live status."
+        detail = "Text chat and Q&A work on the free tier. Send a message to check live status."
     ),
     ACTIVE_GEMINI(
-        label = "Active (Free Tier OK)",
-        detail = "Live Gemini text and vision models are responding normally with no billing card needed."
+        label = "Active (Free Tier)",
+        detail = "Live AI chat and Q&A are responding normally."
     ),
     BILLING_REQUIRED_ON_PROJECT(
-        label = "Spark Free Plan (Chat OK)",
-        detail = "Text chat runs free on gemini-4-hydrogen and gemini-3.5-flash-lite without a credit card. Cloud image generation (gemini-nano-banana-2.1) requires Blaze on the Firebase project."
+        label = "Free Plan (Image Unavailable)",
+        detail = "Text chat works on the free tier. Cloud image generation is unavailable on this free plan."
     ),
     QUOTA_EXCEEDED(
-        label = "Free rate limit reached",
-        detail = "Temporary free-tier rate limit reached. Wait a moment and send your message again."
+        label = "Rate limit reached",
+        detail = "Temporary limit reached. Please wait a moment and try again."
     ),
     OFFLINE(
         label = "Offline",
@@ -27,7 +27,7 @@ enum class BillingStatus(val label: String, val detail: String) {
     ),
     SERVICE_ERROR(
         label = "Service check needed",
-        detail = "Cloud AI returned an error. Check your internet or relax App Check enforcement for sideloaded test APKs in Firebase Console."
+        detail = "Cloud AI could not be reached right now. Please check your connection or try again later."
     )
 }
 

@@ -85,16 +85,16 @@ sealed class ImageGenerationError(val code: String, val diagnostic: String) {
             else -> "Invalid image response received: $detail"
         }
         is PermissionError -> when (language) {
-            AppLanguage.HINDI -> "App Check / अनुमति जांच पूरी नहीं हुई ($detail)। टेस्ट APK के लिए Firebase Console में सख्त App Check enforcement बंद रखें या debug token जोड़ें।"
-            AppLanguage.URDU -> "App Check / اجازت کی تصدیق مکمل نہیں ہوئی ($detail)۔ ٹیسٹ APK کے لیے Firebase Console میں سخت App Check enforcement بند رکھیں یا debug token شامل کریں۔"
-            AppLanguage.ARABIC -> "لم يكتمل التحقق من App Check ($detail). للبناءات التجريبية يمكنك تعطيل الفرض الصارم في Firebase Console."
-            else -> "App Check verification did not pass ($detail). For sideloaded test APKs, disable strict App Check enforcement in Firebase Console or add a debug token."
+            AppLanguage.HINDI -> "अभी इस अनुरोध की अनुमति सत्यापित नहीं हो सकी। कृपया कुछ देर बाद दोबारा प्रयास करें।"
+            AppLanguage.URDU -> "اس وقت اس درخواست کی اجازت کی تصدیق نہیں ہو سکی۔ براہ کرم تھوڑی دیر بعد دوبارہ کوشش کریں۔"
+            AppLanguage.ARABIC -> "تعذر التحقق من صلاحية هذا الطلب حالياً. يرجى المحاولة لاحقاً."
+            else -> "Cloud verification didn't pass for this request. Text chat and saved answers stay available."
         }
         is ReferenceImageError -> when (language) {
-            AppLanguage.HINDI -> "अपलोड की गई संदर्भ फ़ोटो पढ़ी नहीं जा सकी: $detail"
-            AppLanguage.URDU -> "اپ لوڈ کی گئی تصویر پڑھی نہیں جا سکی: $detail"
-            AppLanguage.ARABIC -> "تعذر قراءة الصورة المرجعية المرفوعة: $detail"
-            else -> "Reference image error: $detail"
+            AppLanguage.HINDI -> "अपलोड की गई संदर्भ फ़ोटो पढ़ी नहीं जा सकी: ${sanitizeForUser(detail)}"
+            AppLanguage.URDU -> "اپ لوڈ کی گئی تصویر پڑھی نہیں جا سکی: ${sanitizeForUser(detail)}"
+            AppLanguage.ARABIC -> "تعذر قراءة الصورة المرجعية المرفوعة: ${sanitizeForUser(detail)}"
+            else -> "Reference image error: ${sanitizeForUser(detail)}"
         }
         is DuplicateRequest -> when (language) {
             AppLanguage.HINDI -> "एक अनुरोध पहले से चल रहा है। कृपया प्रतीक्षा करें।"
@@ -102,22 +102,31 @@ sealed class ImageGenerationError(val code: String, val diagnostic: String) {
             AppLanguage.ARABIC -> "يوجد طلب قيد المعالجة بالفعل. يرجى الانتظار."
             else -> "A request is already processing. Please wait until it finishes."
         }
-        is QuotaOrLimitReached -> detail
+        is QuotaOrLimitReached -> sanitizeForUser(detail)
         is BillingRequired -> when (language) {
-            AppLanguage.HINDI -> "फ़्री Spark प्रोजेक्ट पर इमेज जनरेशन उपलब्ध नहीं है, लेकिन टेक्स्ट चैट और सवाल-जवाब बिना किसी कार्ड के पूरी तरह फ़्री चलते रहेंगे। ($detail)"
-            AppLanguage.URDU -> "فری Spark پروجیکٹ پر امیج جنریشن دستیاب نہیں ہے، لیکن ٹیکسٹ چیٹ اور سوال و جواب بغیر کسی کارڈ کے بالکل مفت چلتے رہیں گے۔ ($detail)"
-            AppLanguage.ARABIC -> "إنشاء الصور غير متاح في خطة Spark المجانية، لكن الدردشة النصية تعمل مجاناً بالكامل دون بطاقة. ($detail)"
-            else -> "Cloud image generation is unavailable on a free Spark plan without Blaze, while text chat & Q&A stay completely free with no card required. ($detail)"
+            AppLanguage.HINDI -> "फ़िलहाल फ़्री प्लान में इमेज बनाना उपलब्ध नहीं है। आप टेक्स्ट चैट और सवाल-जवाब जारी रख सकते हैं।"
+            AppLanguage.URDU -> "فی الحال فری پلان میں تصویر بنانا دستیاب نہیں ہے۔ آپ ٹیکسٹ چیٹ اور سوال و جواب جاری رکھ سکتے ہیں۔"
+            AppLanguage.ARABIC -> "إنشاء الصور غير متاح حالياً في الخطة المجانية. يمكنك الاستمرار في الدردشة النصية وطرح الأسئلة."
+            else -> "Image generation isn't available on the current free plan. Text chat and Q&A are still available."
         }
         is Unknown -> when (language) {
-            AppLanguage.HINDI -> "इमेज नहीं बन सकी: $detail"
-            AppLanguage.URDU -> "تصویر نہیں بن سکی: $detail"
-            AppLanguage.ARABIC -> "تعذر إنشاء الصورة: $detail"
-            else -> "Image generation failed: $detail"
+            AppLanguage.HINDI -> "अभी इमेज नहीं बन सकी। कृपया कुछ देर बाद दोबारा प्रयास करें।"
+            AppLanguage.URDU -> "فی الحال تصویر نہیں بن سکی۔ براہ کرم تھوڑی دیر بعد دوبارہ کوشش کریں۔"
+            AppLanguage.ARABIC -> "تعذر إنشاء الصورة حالياً. يرجى المحاولة مرة أخرى."
+            else -> "Couldn't generate that image right now: ${sanitizeForUser(detail)}"
         }
     }
 
     companion object {
+        internal fun sanitizeForUser(raw: String): String {
+            val cleaned = raw
+                .replace(Regex("""https?://\S+"""), "")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .trimEnd('.', ',', ';', ':')
+            return cleaned.ifBlank { "Service temporarily unavailable." }
+        }
+
         fun classify(error: Throwable): ImageGenerationError {
             val raw = error.message?.trim().orEmpty()
             val msg = raw.lowercase()
