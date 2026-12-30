@@ -380,4 +380,77 @@ class GenerationLogicTest {
         assertTrue(com.example.data.BillingStatus.UNVERIFIED.label.contains("Free Tier"))
         assertTrue(com.example.data.BillingStatus.BILLING_REQUIRED_ON_PROJECT.detail.contains("free plan"))
     }
+
+    @Test
+    fun `pollinations client builds encoded realistic url with seed and nologo and respects cartoon requests`() {
+        val realisticUrl = com.example.image.PollinationsImageClient.buildImageUrl(
+            userText = "A boy in a car",
+            isRealistic = true,
+            width = 512,
+            height = 512,
+            seed = 42123
+        )
+        assertTrue(realisticUrl.startsWith("https://image.pollinations.ai/prompt/"))
+        assertTrue(realisticUrl.contains("A%20boy%20in%20a%20car"))
+        assertTrue(realisticUrl.contains("ultra%20realistic%20real%20life%20photo"))
+        assertTrue(realisticUrl.contains("no%20cartoon"))
+        assertTrue(realisticUrl.contains("width=512&height=512&seed=42123&nologo=true"))
+        assertFalse(realisticUrl.contains("+"))
+
+        val cartoonPrompt = com.example.image.PollinationsImageClient.buildPrompt(
+            userText = "a cute cartoon cat",
+            isRealistic = false
+        )
+        assertEquals("a cute cartoon cat", cartoonPrompt)
+    }
+
+    @Test
+    fun `image generation service routes text to image to free pollinations source and surfaces errors honestly`() = runBlocking {
+        val manager = GenerationRequestManager(duplicateCooldownMs = 0L)
+        val capturedArgs = mutableListOf<Triple<String, Boolean, Int>>()
+        val service = ImageGenerationService(
+            imageModelProvider = ::unusedModel,
+            requestManager = manager,
+            customImageFetcher = null,
+            freeImageFetcher = { prompt, isRealistic, seed ->
+                capturedArgs.add(Triple(prompt, isRealistic, seed))
+                makeBitmap(Color.CYAN)
+            }
+        )
+
+        val result = service.generate(
+            ImageGenerationRequest(
+                requestId = "req_pollinations_1",
+                rawPrompt = "create a photo of a boy in a car",
+                visualPrompt = "a boy in a car",
+                requestedCount = 1,
+                isRealistic = true
+            )
+        )
+        assertTrue(result is ImageServiceResponse.Success)
+        val success = result as ImageServiceResponse.Success
+        assertEquals(com.example.data.GenerationSource.FREE_POLLINATIONS, success.source)
+        assertEquals(1, success.images.size)
+        assertEquals("a boy in a car", capturedArgs.first().first)
+        assertTrue(capturedArgs.first().second)
+
+        val failingService = ImageGenerationService(
+            imageModelProvider = ::unusedModel,
+            requestManager = manager,
+            customImageFetcher = null,
+            freeImageFetcher = { _, _, _ ->
+                throw IOException("Rate limit exceeded (429). Please wait a moment and try again.")
+            }
+        )
+        val failRes = failingService.generate(
+            ImageGenerationRequest(
+                requestId = "req_pollinations_429",
+                rawPrompt = "mountain sunset",
+                visualPrompt = "mountain sunset",
+                requestedCount = 1
+            )
+        )
+        assertTrue(failRes is ImageServiceResponse.Failure)
+        assertTrue((failRes as ImageServiceResponse.Failure).error is ImageGenerationError.QuotaOrLimitReached)
+    }
 }

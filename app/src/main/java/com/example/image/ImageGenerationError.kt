@@ -104,10 +104,10 @@ sealed class ImageGenerationError(val code: String, val diagnostic: String) {
         }
         is QuotaOrLimitReached -> sanitizeForUser(detail)
         is BillingRequired -> when (language) {
-            AppLanguage.HINDI -> "फ़िलहाल फ़्री प्लान में इमेज बनाना उपलब्ध नहीं है। आप टेक्स्ट चैट और सवाल-जवाब जारी रख सकते हैं।"
-            AppLanguage.URDU -> "فی الحال فری پلان میں تصویر بنانا دستیاب نہیں ہے۔ آپ ٹیکسٹ چیٹ اور سوال و جواب جاری رکھ سکتے ہیں۔"
-            AppLanguage.ARABIC -> "إنشاء الصور غير متاح حالياً في الخطة المجانية. يمكنك الاستمرار في الدردشة النصية وطرح الأسئلة."
-            else -> "Image generation isn't available on the current free plan. Text chat and Q&A are still available."
+            AppLanguage.HINDI -> "फ़्री प्लान में संदर्भ फ़ोटो एडिटिंग उपलब्ध नहीं है। आप टेक्स्ट से फ़्री फ़ोटो बना सकते हैं और टेक्स्ट चैट व सवाल-जवाब जारी रख सकते हैं।"
+            AppLanguage.URDU -> "فری پلان میں تصویر ایڈیٹنگ دستیاب نہیں ہے۔ آپ ٹیکسٹ سے فری تصویر بنا سکتے ہیں اور ٹیکسٹ چیٹ و سوال و جواب جاری رکھ سکتے ہیں۔"
+            AppLanguage.ARABIC -> "تعديل الصور المرجعية غير متاح حالياً في الخطة المجانية. يمكنك إنشاء صور مجانية من النص والاستمرار في الدردشة النصية وطرح الأسئلة."
+            else -> "Reference photo editing isn't available on the current free plan. Free text-to-image, text chat and Q&A are still available."
         }
         is Unknown -> when (language) {
             AppLanguage.HINDI -> "अभी इमेज नहीं बन सकी। कृपया कुछ देर बाद दोबारा प्रयास करें।"

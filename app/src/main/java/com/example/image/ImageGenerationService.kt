@@ -10,6 +10,7 @@ import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
+import kotlin.random.Random
 
 private const val TAG = "ImageGenerationService"
 
@@ -48,7 +49,7 @@ sealed interface ImageServiceResponse {
 
 /**
  * Dedicated image generation & reference-editing service.
- * - Uses the real multimodal Firebase AI Logic image model (`imageModel`).
+ * - Uses the free, no-billing Pollinations.ai photorealistic endpoint for text-to-image requests.
  * - For reference-photo edits, ALWAYS passes the actual uploaded Bitmap to `imageModel`
  *   and NEVER silently substitutes a random face or text-only fallback.
  * - Never masks failures with stock photos, Wikimedia results, or cartoon fallbacks.
@@ -59,7 +60,14 @@ class ImageGenerationService(
     private val imageModelProvider: () -> GenerativeModel,
     private val requestManager: GenerationRequestManager,
     private val timeoutMs: Long = 60_000L,
-    private val customImageFetcher: (suspend (String) -> Bitmap?)? = null
+    private val customImageFetcher: (suspend (String) -> Bitmap?)? = null,
+    private val freeImageFetcher: (suspend (prompt: String, isRealistic: Boolean, seed: Int) -> Bitmap)? = { prompt, isRealistic, seed ->
+        PollinationsImageClient.generateImage(
+            userText = prompt,
+            isRealistic = isRealistic,
+            seed = seed
+        )
+    }
 ) {
 
     suspend fun generate(request: ImageGenerationRequest): ImageServiceResponse {
@@ -213,40 +221,51 @@ class ImageGenerationService(
             rawInput = promptText,
             searchContext = request.searchContext
         )
-        val negativePrompt = PromptIntentParser.buildNegativePrompt(promptText)
-        var geminiError: ImageGenerationError? = null
 
-        try {
-            val bitmap = if (customImageFetcher != null) {
-                customImageFetcher.invoke(enrichedPrompt)
-            } else {
-                withTimeout(timeoutMs) {
-                    val modelPrompt = if (negativePrompt.isNotBlank()) {
-                        "$enrichedPrompt. Avoid: $negativePrompt."
-                    } else {
-                        enrichedPrompt
-                    }
-                    val response = imageModelProvider().generateContent(modelPrompt)
-                    response.candidates.firstOrNull()
-                        ?.content?.parts
-                        ?.filterIsInstance<ImagePart>()
-                        ?.firstOrNull()
-                        ?.image
+        if (customImageFetcher != null) {
+            return try {
+                val bitmap = customImageFetcher.invoke(enrichedPrompt)
+                if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
+                    SingleAttempt.Success(bitmap = bitmap, source = GenerationSource.GEMINI_LIVE)
+                } else {
+                    SingleAttempt.Error(
+                        ImageGenerationError.InvalidImageResponse("Image generator returned no image data.")
+                    )
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val err = ImageGenerationError.classify(e)
+                Log.w(TAG, "Custom image fetcher failed (${err.code}) for requestId=${request.requestId}", e)
+                SingleAttempt.Error(err)
             }
-            if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
-                return SingleAttempt.Success(bitmap = bitmap, source = GenerationSource.GEMINI_LIVE)
-            }
-            geminiError = ImageGenerationError.InvalidImageResponse(
-                "Primary image model returned no image data."
+        }
+
+        val fetcher = freeImageFetcher
+            ?: return SingleAttempt.Error(
+                ImageGenerationError.MissingApiConfiguration("Free image generator is not configured.")
             )
+
+        val cleanPrompt = request.visualPrompt.ifBlank { promptText }.trim()
+        val seed = Random.nextInt(100_000)
+
+        return try {
+            val bitmap = withTimeout(timeoutMs) {
+                fetcher.invoke(cleanPrompt, request.isRealistic, seed)
+            }
+            if (!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
+                SingleAttempt.Success(bitmap = bitmap, source = GenerationSource.FREE_POLLINATIONS)
+            } else {
+                SingleAttempt.Error(
+                    ImageGenerationError.InvalidImageResponse("Image service returned no valid image data.")
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            geminiError = ImageGenerationError.classify(e)
-            Log.w(TAG, "Primary image model failed (${geminiError.code}) for requestId=${request.requestId}", e)
+            val err = ImageGenerationError.classify(e)
+            Log.w(TAG, "Pollinations image generation failed (${err.code}) for requestId=${request.requestId}", e)
+            SingleAttempt.Error(err)
         }
-
-        return SingleAttempt.Error(geminiError ?: ImageGenerationError.InvalidImageResponse())
     }
 }

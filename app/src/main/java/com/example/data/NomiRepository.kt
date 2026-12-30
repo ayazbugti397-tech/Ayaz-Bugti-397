@@ -625,6 +625,8 @@ class NomiRepository(
                 if (response.source == GenerationSource.GEMINI_LIVE) {
                     _billingStatus.value = BillingStatus.ACTIVE_GEMINI
                     _lastServiceDiagnostic.value = null
+                } else if (response.source == GenerationSource.FREE_POLLINATIONS) {
+                    _lastServiceDiagnostic.value = "Free realistic photo generator active"
                 }
                 val bitmaps = response.images.map { it.bitmap }
                 ImageGenResult.Success(

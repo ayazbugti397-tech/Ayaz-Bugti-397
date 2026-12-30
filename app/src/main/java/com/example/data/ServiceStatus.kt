@@ -7,15 +7,15 @@ package com.example.data
 enum class BillingStatus(val label: String, val detail: String) {
     UNVERIFIED(
         label = "Ready (Free Tier)",
-        detail = "Text chat and Q&A work on the free tier. Send a message to check live status."
+        detail = "Text chat and free realistic photo generation work without a credit card."
     ),
     ACTIVE_GEMINI(
         label = "Active (Free Tier)",
         detail = "Live AI chat and Q&A are responding normally."
     ),
     BILLING_REQUIRED_ON_PROJECT(
-        label = "Free Plan (Image Unavailable)",
-        detail = "Text chat works on the free tier. Cloud image generation is unavailable on this free plan."
+        label = "Free Plan (Cloud Edit Unavailable)",
+        detail = "Text chat and free text-to-image work on the free plan with no card required. Reference photo editing requires cloud billing."
     ),
     QUOTA_EXCEEDED(
         label = "Rate limit reached",
@@ -33,6 +33,7 @@ enum class BillingStatus(val label: String, val detail: String) {
 
 enum class GenerationSource {
     GEMINI_LIVE,
+    FREE_POLLINATIONS,
     LOCAL_MEMORY,
     CACHE
 }
